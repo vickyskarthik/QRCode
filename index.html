@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Mansion QR code</title>
+<meta name="description" content="A 3D haunted mansion that turns into a scannable QR code.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@font-face{font-family:"IM Fell English";src:url(fonts/im-fell-english-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:400;src:url(fonts/alegreya-sans-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:500;src:url(fonts/alegreya-sans-latin-500-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya Sans";font-weight:700;src:url(fonts/alegreya-sans-latin-700-normal.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark;--top:#141b36;--low:#40527c;--moon:#f3ecd2;--ink:#f7f3ea;--panel:#10152bd9;--line:#ffffff38;--hot:#ffd36b}
+:root[data-look=blood]{--top:#2c0a16;--low:#9a3530;--moon:#ff8a66;--panel:#260a13d9;--hot:#ffb45c}
+:root[data-look=storm]{--top:#17252b;--low:#5d777d;--moon:#c4d3cf;--panel:#122026d9;--hot:#dcf07f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:linear-gradient(var(--top),var(--low));color:var(--ink);font:16px/1.45 "Alegreya Sans",system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{padding:18px 16px 0;text-align:center;position:relative;z-index:1;pointer-events:none}
+h1{font:400 clamp(27px,5vw,42px)/1.05 "IM Fell English",Georgia,serif;margin:0;text-wrap:balance}
+#stage{flex:1;position:relative;min-height:0}
+#moon{position:absolute;right:12%;top:2%;width:clamp(64px,13vmin,120px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 38% 36%,var(--moon) 55%,color-mix(in srgb,var(--moon) 78%,var(--top)));box-shadow:0 0 70px color-mix(in srgb,var(--moon) 45%,transparent);transition:opacity .5s}
+.code #moon{opacity:0}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:pointer}
+</style>
+<header><h1>Something is hidden in this mansion</h1></header>
+<main id="stage"><div id="moon"></div><canvas id="scene" aria-label="A haunted mansion that turns into a QR code"></canvas></main>
+<style>
+#ui{position:relative;z-index:1;width:min(560px,100%);margin:0 auto;padding:0 16px max(14px,env(safe-area-inset-bottom));display:grid;gap:10px}
+button,.go{font:500 16px/1 "Alegreya Sans",system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;white-space:nowrap}
+#flip{justify-self:center;background:var(--hot);color:#1a1420;border:0;font-weight:700;padding:0 22px}
+.row{display:flex;gap:8px}
+#url{flex:1;font:16px "Alegreya Sans",system-ui,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;height:44px;padding:0 12px}
+.looks button{flex:1;padding:0 6px}
+.looks [aria-pressed=true]{background:var(--ink);color:#1a1420}
+#msg{margin:0;text-align:center;font-size:14px;min-height:20px}
+[hidden]{display:none!important}
+</style>
+<section id="ui">
+<button id="flip">Reveal the code</button>
+<div class="row"><input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Link in the code" value="https://youtu.be/5QG8ERGf070"><a class="go" id="go" href="https://youtu.be/5QG8ERGf070" target="_blank" rel="noopener">Open</a><button id="save">Save</button></div>
+<div class="row looks"><button data-l="midnight" aria-pressed="true">Midnight</button><button data-l="blood" aria-pressed="false">Blood moon</button><button data-l="storm" aria-pressed="false">Storm</button></div>
+<p id="msg" role="status">Tap the mansion, or drag to look around it</p>
+</section>
+<script src="lib/qrcode.js"></script>
+<script src="lib/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),root=document.documentElement,still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const LOOKS={
+ midnight:{wall:'#8d84ab',trim:'#ddd3ea',roof:'#443a6b',wood:'#4b3550',stone:'#8b93ab',grass:'#4a7d68',win:'#ffd56e',plate:'#8f97b5',sun:'#cfdcff',code:['#1d2350','#2b2a5e','#3b2a62','#173f4c']},
+ blood:{wall:'#b08482',trim:'#f0d2c0',roof:'#541c2c',wood:'#4a2023',stone:'#a08484',grass:'#7a4a32',win:'#ffc061',plate:'#a87f78',sun:'#ffc9b0',code:['#5e1022','#410f22','#70201b','#3d2217']},
+ storm:{wall:'#8ba0a4',trim:'#d8e4e0',roof:'#2b414a',wood:'#3a3a3c',stone:'#829093',grass:'#56795a',win:'#e2f58a',plate:'#8b9e9f',sun:'#dcecf0',code:['#12363e','#1c303d','#23473a','#0f2833']}};
+const PAPER='#f6f1e6',SIZE=30;
+let look='midnight',mode=0,T=0,yaw=0,cells=[],n=0,ok=true;
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+// ---------- QR ----------
+qrcode.stringToBytes=s=>[...new TextEncoder().encode(s)];
+function encode(text){const q=qrcode(0,'M');q.addData(text);q.make();n=q.getModuleCount();cells=[];
+ for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))cells.push([c,r])}
+
+// ---------- mansion, built from half-unit blocks ----------
+const V=new Map(),put=(x,y,z,k)=>V.set(x+','+y+','+z,[x,y,z,k]);
+const box=(x0,x1,y0,y1,z0,z1,k)=>{for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++)put(x,y,z,k)};
+const winZ=(x,y,z,h=3)=>{box(x-1,x+2,y-1,y+h,z,z,'trim');box(x,x+1,y,y+h-1,z,z,'win')};
+const winX=(x,y,z,h=3)=>{box(x,x,y-1,y+h,z-1,z+2,'trim');box(x,x,y,y+h-1,z,z+1,'win')};
+const spire=(x0,x1,z0,z1,y)=>{box(x0-1,x1+1,y,y,z0-1,z1+1,'trim');let k=0;while(x0+k<=x1-k&&z0+k<=z1-k){box(x0+k,x1-k,y+1+k*3,y+3+k*3,z0+k,z1-k,'roof');k++}const m=x0+k-1,mz=z0+k-1;box(m,m,y+1+k*3,y+4+k*3,mz,mz,'trim')};
+box(-12,12,0,1,-9,7,'stone');box(-11,11,2,15,-8,6,'wall');box(-11,11,8,8,-8,6,'trim');
+for(let k=0;k<=8;k++)box(-12,12,16+k,16+k,-9+k,7-k,k==8?'trim':'roof');
+for(let k=0;k<7;k++)box(11,11,16+k,16+k,-7+k,5-k,'wall');
+box(-4,4,2,17,7,9,'wall');box(-4,4,8,8,7,9,'trim');
+for(let k=0;k<=5;k++){box(-5+k,5-k,18+k,18+k,2,10,'roof');if(k<5)box(-4+k,4-k,18+k,18+k,10,10,'wall')}
+box(-19,-11,0,1,-1,8,'stone');box(-18,-12,2,25,0,7,'wall');for(const y of[8,16])box(-18,-12,y,y,0,7,'trim');spire(-18,-12,0,6,26);
+box(11,17,2,30,-10,-4,'wall');for(const y of[9,17,24])box(11,17,y,y,-10,-4,'trim');spire(11,17,-10,-4,31);
+box(12,19,0,1,-3,6,'stone');box(12,18,2,9,-3,5,'wall');for(let k=0;k<4;k++)box(12,19-k,10+k,10+k,-4+k,6-k,'roof');
+box(-7,-5,20,29,-4,-2,'stone');box(-7,-5,29,29,-4,-2,'trim');
+for(const x of[-9,-6,6,9])for(const y of[4,11])if(x<9)winZ(x,y,6);
+winZ(0,11,9,4);box(-1,1,20,21,10,10,'win');
+for(const y of[4,11,19])winZ(-15,y,7,4);
+for(const y of[4,11,19])winX(-12,y,3);
+for(const y of[19,26])winX(17,y,-7),winZ(14,y,-4);winX(17,12,-7);
+winX(18,4,1);winZ(15,4,5);winX(11,11,0);
+box(-2,2,2,7,9,9,'trim');box(-1,1,2,6,9,9,'wood');put(1,4,9,'win');
+box(-5,5,0,1,10,14,'stone');box(-4,4,0,0,15,16,'stone');box(-5,5,9,9,10,14,'roof');box(-4,4,10,10,10,13,'roof');
+for(const x of[-5,5])box(x,x,2,8,14,14,'trim');
+for(const x of[-8,2,8])winZ(x,11,-8);winZ(-8,4,-8);
+// yard
+const tree=(x,z,h)=>{box(x,x+1,0,h,z,z+1,'wood');let p=[[x,h,z,1,0],[x+1,h,z,-1,1],[x,h-4,z+1,0,1],[x+1,h-3,z,1,-1],[x,h,z,-1,-1]];
+ for(const[a,b,c,dx,dz]of p){let q=[a,b,c];for(let i=0;i<7;i++){q=[q[0]+dx*(rnd()<.7),q[1]+(rnd()<.75),q[2]+dz*(rnd()<.7)];put(...q,'wood')}}};
+tree(-24,-18,14);tree(22,14,11);tree(-22,17,9);
+for(const[x,z]of[[13,19],[17,22],[10,24],[21,23]]){box(x,x+2,0,3,z,z,'stone');put(x+1,4,z,'stone')}
+for(const x of[-7,7]){box(x,x,0,7,22,22,'wood');box(x-1,x+1,8,9,21,23,'win');box(x-1,x+1,10,10,21,23,'wood')}
+for(let i=-28;i<=28;i++){if(Math.abs(i)>5){box(i,i,0,i%2?2:4,28,28,'wood')}for(const s of[-28,28]){box(s,s,0,i%2?2:4,i,i,'wood')}box(i,i,0,i%2?2:4,-28,-28,'wood')}
+box(-3,-2,0,2,-20,-19,'coat');box(-3,-2,3,4,-20,-19,'skin');box(-3,-2,4,5,-20,-20,'wood'); // she is behind the house
+const has=(x,y,z)=>V.has(x+','+y+','+z);
+const vox=[...V.values()].filter(([x,y,z])=>!(has(x+1,y,z)&&has(x-1,y,z)&&has(x,y+1,z)&&has(x,y,z+1)&&has(x,y,z-1)&&(y==0||has(x,y-1,z))));
+const N=vox.length;
+
+function hue(h,j){const c=new THREE.Color(h);return c.multiplyScalar(1+j)}
+function plain(){const s=$('stage'),c=$('scene');c.width=c.height=900;c.style.cssText='width:min(100%,60vh);height:auto;margin:auto';drawFlat(c)}
+function drawFlat(c){const g=c.getContext('2d'),u=Math.floor(c.width/(n+8)),o=Math.floor((c.width-u*n)/2),pal=LOOKS[look].code;g.fillStyle=PAPER;g.fillRect(0,0,c.width,c.height);for(const[x,y]of cells){g.fillStyle=pal[(x*7+y*13+x*y)%4];g.fillRect(o+x*u,o+y*u,u,u)}}
+
+let gl=null,draw=()=>{},rebuild=()=>{},paint=()=>{};
+try{gl=new THREE.WebGLRenderer({canvas:$('scene'),alpha:true,antialias:true,preserveDrawingBuffer:false})}catch(e){}
+encode($('url').value);
+if(!gl){rebuild=paint=plain;plain();$('flip').hidden=true;$('msg').textContent='Scan the code with a phone camera'}
+else{
+ gl.setPixelRatio(Math.min(devicePixelRatio||1,2));gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFSoftShadowMap;gl.shadowMap.autoUpdate=false;
+ const S=new THREE.Scene(),cam=new THREE.OrthographicCamera(-1,1,1,-1,1,300);
+ const amb=new THREE.AmbientLight('#fff'),sun=new THREE.DirectionalLight('#fff');sun.position.set(-22,46,40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0012;sun.shadow.normalBias=.04;Object.assign(sun.shadow.camera,{left:-30,right:30,top:34,bottom:-26,near:1,far:130});S.add(amb,sun);
+ const cube=new THREE.BoxGeometry(1,1,1),plateM=new THREE.MeshLambertMaterial(),plate=new THREE.Mesh(cube,plateM);plate.receiveShadow=true;S.add(plate);
+ const mat=new THREE.MeshLambertMaterial(),glowM=new THREE.MeshBasicMaterial();
+ const isWin=vox.map(v=>v[3]=='win'),nw=isWin.filter(Boolean).length;
+ const body=new THREE.InstancedMesh(cube,mat,N-nw),wins=new THREE.InstancedMesh(cube,glowM,nw);
+ body.castShadow=body.receiveShadow=true;body.frustumCulled=wins.frustumCulled=false;S.add(body,wins);
+ let tiles=null;
+ // pools of light
+ const gc=document.createElement('canvas');gc.width=gc.height=128;{const g=gc.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'#fff');r.addColorStop(.35,'#777');r.addColorStop(1,'#000');g.fillStyle=r;g.fillRect(0,0,128,128)}
+ const poolM=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(gc),blending:THREE.AdditiveBlending,transparent:true,depthWrite:false}),pools=[];
+ for(const[x,z,s]of[[0,8.5,13],[-3.5,11,8.4],[3.5,11,8.4]]){const m=new THREE.Mesh(new THREE.PlaneGeometry(s,s),poolM);m.rotation.x=-Math.PI/2;m.position.set(x,.36,z);S.add(m);pools.push(m)}
+ // bats
+ const bats=[];for(let i=0;i<6;i++){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(18),3));const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:'#0c0a18',side:THREE.DoubleSide,transparent:true}));m.frustumCulled=false;S.add(m);bats.push(m)}
+ // rain
+ const R=260,rp=new Float32Array(R*6),rs=[...Array(R)].map(()=>[rnd()*44-22,rnd()*40,rnd()*44-22]),rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(rp,3));
+ const rain=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:'#dff0f2',transparent:true,opacity:.45}));rain.frustumCulled=false;S.add(rain);
+
+ const A=new Float32Array(N*3),B=new Float32Array(N*3),D=new Float32Array(N),J=new Float32Array(N),W=new Float32Array(N);
+ vox.forEach(([x,y,z],i)=>{A[i*3]=x*.5;A[i*3+1]=y*.5+.45;A[i*3+2]=z*.5;D[i]=(1-Math.min(1,y/42))*.35+rnd()*.12;J[i]=rnd()*.14-.07;W[i]=rnd()});
+ const CA=new Float32Array(N*3),CB=new Float32Array(N*3);
+ rebuild=()=>{
+  const p=SIZE/n,h=(n-1)/2;if(tiles){S.remove(tiles);tiles.dispose()}
+  tiles=new THREE.InstancedMesh(cube,mat,cells.length);tiles.receiveShadow=true;tiles.frustumCulled=false;S.add(tiles);
+  // each block lands on the nearest quarter-cell with room left
+  const sub=[];for(const[c,r]of cells)for(const a of[-.25,.25])for(const b of[-.25,.25])sub.push([(c-h+a)*p,(r-h+b)*p,0]);
+  const cap=Math.ceil(N/sub.length)+1;
+  const G=new Map(),key=(x,z)=>(Math.floor(x/2)+50)*100+Math.floor(z/2)+50;for(const s of sub){const k=key(s[0],s[1]);(G.get(k)||G.set(k,[]).get(k)).push(s)}
+  for(let i=0;i<N;i++){const x=A[i*3],z=A[i*3+2];let best=null,bd=1e9;
+   for(let ring=2;!best&&ring<20;ring+=3){for(let a=-ring;a<=ring;a++)for(let b=-ring;b<=ring;b++){const L=G.get(key(x+a*2,z+b*2));if(L)for(const s of L)if(s[2]<cap){const d=(s[0]-x)**2+(s[1]-z)**2;if(d<bd)bd=d,best=s}}}
+   best=best||sub[i%sub.length];B[i*3]=best[0];B[i*3+2]=best[1];B[i*3+1]=.3+best[2]*.02;best[2]++}
+  paint()};
+ const kind={coat:'#e0303a',skin:'#f3cdb2'};
+ paint=()=>{const L=LOOKS[look];vox.forEach((v,i)=>{const a=hue(kind[v[3]]||L[v[3]],v[3]=='win'?-W[i]*.12:J[i]),b=hue(L.code[(Math.round(B[i*3]*3)*7+Math.round(B[i*3+2]*3)*13&3)],0);a.toArray(CA,i*3);b.toArray(CB,i*3)});
+  poolM.color.set(L.win).multiplyScalar(.55);rain.visible=look=='storm';dirty=true};
+ const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),P=new THREE.Vector3(),K=new THREE.Vector3(),C=new THREE.Color(),C2=new THREE.Color();
+ const ease=t=>t<.5?4*t*t*t:1-((-2*t+2)**3)/2,mix=(a,b,t)=>a+(b-a)*t;
+ let dirty=true;
+ function place(t){
+  const p=SIZE/n,h=(n-1)/2,L=LOOKS[look],g=ease(t);let bi=0,wi=0;
+  for(let i=0;i<N;i++){const j=i*3,u=ease(Math.min(1,Math.max(0,(t*1.5-D[i])/1.03))),s=Math.sin(u*Math.PI),k=W[i]*6.28;
+   P.set(mix(A[j],B[j],u)+Math.cos(k)*s*2.4,mix(A[j+1],B[j+1],u)+s*(1+W[i]*5),mix(A[j+2],B[j+2],u)+Math.sin(k)*s*2.4);
+   const w=mix(.5,p*.505,u);K.set(w,mix(.5,.02,u*u),w);E.set(s*k*.5,s*k,0);Q.setFromEuler(E);M.compose(P,Q,K);
+   C.setRGB(mix(CA[j],CB[j],u),mix(CA[j+1],CB[j+1],u),mix(CA[j+2],CB[j+2],u));
+   if(isWin[i]){wins.setMatrixAt(wi,M);wins.setColorAt(wi++,C)}else{body.setMatrixAt(bi,M);body.setColorAt(bi++,C)}}
+  Q.identity();cells.forEach(([c,r],i)=>{const f=((c*31+r*17+c*r)%7)/7;P.set((c-h)*p,.1,(r-h)*p);K.set(p*1.01,mix(.3+f*.25,.36,g),p*1.01);M.compose(P,Q,K);tiles.setMatrixAt(i,M);C.set(L.grass).multiplyScalar(.8+f*.35);C2.set(L.code[(c*7+r*13+c*r)%4]);tiles.setColorAt(i,C.lerp(C2,g))});
+  for(const m of[body,wins,tiles]){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
+  const e=mix(31,SIZE+8*p,g);plate.scale.set(e,1.4,e);plate.position.y=-.7;plateM.color.set(L.plate).lerp(C.set(PAPER),g);
+  amb.intensity=mix(.55,.97,g);amb.color.set('#c9cdf0').lerp(C.set('#fff'),g);sun.color.set(L.sun).lerp(C.set('#fff'),g);sun.intensity=mix(.75,.03,g);poolM.opacity=1-g;
+  gl.shadowMap.needsUpdate=true}
+ let vw=0,vh=0;const size=()=>{const r=$('stage').getBoundingClientRect();vw=r.width;vh=r.height;gl.setSize(vw,vh,false);dirty=true};
+ const e1=new THREE.Quaternion(),e2=new THREE.Quaternion(),X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0);
+ function view(t){const g=ease(t),el=mix(.56,Math.PI/2,g),az=mix(-Math.PI/4+yaw,0,g);
+  e1.setFromAxisAngle(X,el);e2.setFromAxisAngle(Y,az);e1.multiply(e2).invert();cam.quaternion.copy(e1);
+  cam.position.set(0,0,120).applyQuaternion(e1);cam.position.y+=mix(6.2,0,g);
+  const a=vw/vh,need=mix(Math.max(40,45/a),(SIZE*(1+8/n)+1.5)*Math.max(1,1/a),g)/2;cam.top=need;cam.bottom=-need;cam.left=-need*a;cam.right=need*a;cam.updateProjectionMatrix()}
+ function live(s){
+  bats.forEach((b,i)=>{const a=s*(.35+i*.05)+i*1.9,r=9+i*1.3,x=Math.cos(a)*r,z=Math.sin(a)*r,y=17+i*.9+Math.sin(s*1.3+i)*1.2,f=Math.sin(s*11+i*2)*.7,p=b.geometry.attributes.position,dx=-Math.sin(a),dz=Math.cos(a),nx=dz,nz=-dx,w=1.15;
+   p.array.set([x+dx*.5,y,z+dz*.5,x-dx*.4,y,z-dz*.4,x+nx*w,y+f,z+nz*w,x+dx*.5,y,z+dz*.5,x-dx*.4,y,z-dz*.4,x-nx*w,y+f,z-nz*w]);p.needsUpdate=true;b.material.opacity=Math.max(0,1-T*3);b.visible=T<.33});
+  if(rain.visible){rs.forEach((q,i)=>{const y=((q[1]-s*30)%40+40)%40;rp.set([q[0],y,q[2],q[0]+.12,y+1.5,q[2]],i*6)});rg.attributes.position.needsUpdate=true;rain.material.opacity=.45*(1-T);
+   const f=s%9;sun.intensity=mix(.75+(f>7&&f<7.9?Math.sin((f-7)/.9*Math.PI)*.6:0),.03,ease(T))}
+  glowM.color.setScalar(T>0?1:.95+Math.sin(s*2.1)*.05)}
+ draw=s=>{if(dirty){place(T);dirty=false}view(T);live(s);gl.render(S,cam)};
+ new ResizeObserver(()=>{size();draw(clock)}).observe($('stage'));
+ let last=0,clock=1;
+ const loop=now=>{requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;if(document.hidden)return;if(!still)clock+=dt;
+  if(T!=mode){T=still?mode:mode?Math.min(1,T+dt/1.9):Math.max(0,T-dt/1.9);dirty=true}else if(T==1&&!dirty&&!moved)return;moved=false;draw(clock)};
+ size();rebuild();requestAnimationFrame(loop);
+ let down=null,moved=true;const cv=$('scene');
+ cv.addEventListener('pointerdown',e=>{down=[e.clientX,yaw,0];cv.setPointerCapture(e.pointerId)});
+ cv.addEventListener('pointermove',e=>{if(!down)return;const d=e.clientX-down[0];if(Math.abs(d)>6)down[2]=1;if(down[2]&&!mode){yaw=down[1]+d*.009}});
+ cv.addEventListener('pointerup',()=>{if(down&&!down[2])flip();down=null});cv.addEventListener('pointercancel',()=>down=null);
+ addEventListener('keydown',e=>{if(e.target.id=='url')return;if(e.key=='ArrowLeft')yaw-=.15;if(e.key=='ArrowRight')yaw+=.15});
+}
+function flip(){if(!ok)return;mode=mode?0:1;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));document.body.classList.toggle('code',!!mode);$('flip').textContent=mode?'Rebuild the mansion':'Reveal the code';$('msg').textContent=mode?'Point a phone camera at the code':'Tap the mansion, or drag to look around it'}
+function setLook(l){look=l;root.dataset.look=l;document.querySelectorAll('.looks button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l==l));paint()}
+$('flip').onclick=flip;document.querySelectorAll('.looks button').forEach(b=>b.onclick=()=>setLook(b.dataset.l));
+let wait;function link(){const v=$('url').value.trim(),web=/^https?:\/\/\S+$/i.test(v);$('go').hidden=!web;if(web)$('go').href=v;
+ ok=!!v&&new TextEncoder().encode(v).length<=150;if(!ok){$('msg').textContent=v?'That link is too long to scan well. Try a short link.':'Type a link to build its code';return}
+ encode(v);rebuild();$('msg').textContent=web?(mode?'Point a phone camera at the code':'Code updated. Reveal it to scan'):'Start with https:// so phones open it as a link'}
+$('url').addEventListener('input',()=>{clearTimeout(wait);wait=setTimeout(link,250)});
+$('save').onclick=()=>{if(!ok)return;clearTimeout(wait);encode($('url').value.trim());rebuild();const c=document.createElement('canvas');c.width=c.height=1200;drawFlat(c);c.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='mansion-qr.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);$('msg').textContent='Saved the code as an image'})};
+}
+</script></body></html>
